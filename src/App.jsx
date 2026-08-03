@@ -9,6 +9,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell
 } from "recharts";
 
+import { Analytics } from '@vercel/analytics/react';
 /* ---------------------------------------------------------
    STORAGE SHIM
    window.storage is a Claude-artifact-only API and doesn't exist on a
@@ -915,6 +916,7 @@ export default function App() {
           advice={advice} work={work} extracurricular={extracurricular} sleepGoal={sleepGoal}
         />
       )}
+      <Analytics />
     </div>
   );
 }
