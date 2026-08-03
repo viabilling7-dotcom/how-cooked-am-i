@@ -14,9 +14,8 @@ import {
    window.storage is a Claude-artifact-only API and doesn't exist on a
    normal website. This shim swaps in localStorage so Cooked Ratings still
    work when hosted on Vercel — tradeoff: localStorage is per-browser only,
-   not shared across everyone visiting the site like the Claude-hosted
-   version was. For real shared/community ratings, replace this with calls
-   to a backend (Supabase, Firebase, or a small API) instead.
+   not shared across everyone visiting the site. For real shared/community
+   ratings, replace this with calls to a backend (Supabase, Firebase, etc.).
 --------------------------------------------------------- */
 if (typeof window !== "undefined" && !window.storage) {
   window.storage = {
@@ -1080,7 +1079,27 @@ function CourseDatabase({ onAddToSchedule }) {
   const [dept, setDept] = useState("All");
   const depts = ["All", ...Array.from(new Set(COURSES.map((c) => c.dept)))];
 
-  const filtered = COURSES.filter((c) => courseMatchesQuery(c, query) && (dept === "All" || c.dept === dept));
+  const hoursBounds = { min: Math.min(...COURSES.map((c) => c.hours)), max: Math.max(...COURSES.map((c) => c.hours)) };
+  const [maxHours, setMaxHours] = useState(hoursBounds.max);
+  const [maxStress, setMaxStress] = useState(100);
+  const [maxDifficulty, setMaxDifficulty] = useState(100);
+  const [sortBy, setSortBy] = useState("code"); // code | hours | stress | difficulty
+
+  const filtersActive = maxHours < hoursBounds.max || maxStress < 100 || maxDifficulty < 100;
+  const resetFilters = () => { setMaxHours(hoursBounds.max); setMaxStress(100); setMaxDifficulty(100); };
+
+  const filtered = COURSES
+    .filter((c) =>
+      courseMatchesQuery(c, query) &&
+      (dept === "All" || c.dept === dept) &&
+      c.hours <= maxHours &&
+      c.stress <= maxStress &&
+      c.difficulty <= maxDifficulty
+    )
+    .sort((a, b) => {
+      if (sortBy === "code") return a.code.localeCompare(b.code);
+      return a[sortBy] - b[sortBy];
+    });
 
   return (
     <div style={{ maxWidth: 1000, margin: "0 auto", padding: "40px 24px 120px" }}>
@@ -1099,10 +1118,48 @@ function CourseDatabase({ onAddToSchedule }) {
         />
       </div>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 20 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         {depts.map((d) => (
           <Chip key={d} active={dept === d} onClick={() => setDept(d)}>{d}</Chip>
         ))}
+      </div>
+
+      <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: 18, marginBottom: 20 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 500, color: T.text, display: "flex", alignItems: "center", gap: 6 }}>
+            <Clock size={13} color={T.muted} /> Filters
+          </div>
+          {filtersActive && (
+            <button
+              onClick={resetFilters}
+              style={{ fontSize: 11, color: T.accent, background: "none", border: "none", cursor: "pointer", fontFamily: "'IBM Plex Mono', monospace" }}
+            >
+              reset
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 16, marginBottom: 14 }}>
+          <FilterSlider label="Max weekly hours" value={maxHours} onChange={setMaxHours} min={hoursBounds.min} max={hoursBounds.max} unit="h" />
+          <FilterSlider label="Max stress level" value={maxStress} onChange={setMaxStress} min={0} max={100} unit="/100" />
+          <FilterSlider label="Max difficulty" value={maxDifficulty} onChange={setMaxDifficulty} min={0} max={100} unit="/100" />
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, color: T.muted }}>Sort by:</span>
+          {[
+            { key: "code", label: "Course code" },
+            { key: "hours", label: "Lowest hours" },
+            { key: "stress", label: "Lowest stress" },
+            { key: "difficulty", label: "Lowest difficulty" },
+          ].map((s) => (
+            <Chip key={s.key} active={sortBy === s.key} onClick={() => setSortBy(s.key)}>{s.label}</Chip>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ fontSize: 12.5, color: T.muted, marginBottom: 12 }}>
+        Showing {filtered.length} of {COURSES.length} courses
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 12 }}>
@@ -1110,9 +1167,30 @@ function CourseDatabase({ onAddToSchedule }) {
           <CourseCard key={`${c.code}-${c.sln}`} course={c} onAddToSchedule={onAddToSchedule} />
         ))}
         {filtered.length === 0 && (
-          <div style={{ color: T.muted, fontSize: 14, gridColumn: "1 / -1", textAlign: "center", padding: "40px 0" }}>No courses match that search.</div>
+          <div style={{ color: T.muted, fontSize: 14, gridColumn: "1 / -1", textAlign: "center", padding: "40px 0" }}>
+            No courses match these filters. Try loosening the sliders above.
+          </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function FilterSlider({ label, value, onChange, min, max, unit }) {
+  const atMax = value >= max;
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+        <span style={{ fontSize: 11.5, color: T.text }}>{label}</span>
+        <span style={{ fontSize: 11.5, color: atMax ? T.muted : T.accent, fontFamily: "'IBM Plex Mono', monospace" }}>
+          {atMax ? "any" : `≤ ${value}${unit}`}
+        </span>
+      </div>
+      <input
+        type="range" min={min} max={max} value={value}
+        onChange={(e) => onChange(parseInt(e.target.value, 10))}
+        style={{ width: "100%", accentColor: T.accent }}
+      />
     </div>
   );
 }
@@ -1347,15 +1425,12 @@ function SliderField({ icon, label, value, onChange, max, min = 0, step = 1, uni
 /* ---------------------------------------------------------
    RESULTS
 --------------------------------------------------------- */
-// NOTE ON VERCEL HOSTING: this fetch to api.anthropic.com works with no API
-// key inside Claude's artifact preview because Claude's environment
-// authenticates it invisibly. On Vercel this call will fail (no auth) — and
-// that's intentional; never put a real Anthropic API key in client-side code
-// visitors can read. The UI already catches this failure and falls back to
-// the heuristic-only recommendations, so the app won't break — it'll just
-// always show the offline estimate. See api/analyze.js and the README for
-// how to add a Vercel serverless function that holds your key server-side
-// and restores real AI analysis.
+// NOTE ON VERCEL HOSTING: this fetch works with no API key inside Claude's
+// artifact preview because Claude's environment authenticates it invisibly.
+// On Vercel it's routed through /api/analyze (the included serverless
+// function) instead — set ANTHROPIC_API_KEY in your Vercel project's
+// Environment Variables to make it work. Until then, the UI catches the
+// failure and falls back to the heuristic-only recommendations automatically.
 async function callScheduleAnalyzer({ selected, work, extracurricular, sleepGoal, analysis }) {
   const courseList = selected
     .map((c) => `${c.code} — ${c.title} (${c.credits} cr, difficulty ${c.difficulty}/100, ~${c.hours}h/wk study${c.instructor ? `, taught by ${c.instructor}` : ""})`)
